@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Portraits Chinois — Procivis</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --brand: #4B7B1F;
+    --brand-dark: #3A5F18;
+    --brand-light: #EEF6E2;
+    --accent: #7AB929;
+    --accent-dark: #5E9A1E;
+    --dark: #4A4A4A;
+    --bg: #F5F7F2;
+    --border: #DCE5CC;
+    --text: #333333;
+    --muted: #777777;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%);
+    color: #fff;
+    border-bottom: 4px solid var(--accent);
+    padding: 16px 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+  }
+  header h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  header .sub { font-size: 13px; opacity: .85; margin-top: 4px; }
+  .year-picker { display: flex; gap: 6px; flex-wrap: wrap; }
+  .year-picker button {
+    background: rgba(255,255,255,.12);
+    border: 1px solid rgba(255,255,255,.3);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: all .15s;
+  }
+  .year-picker button:hover { background: rgba(255,255,255,.22); }
+  .year-picker button.active {
+    background: #fff;
+    color: var(--brand);
+    border-color: #fff;
+  }
+  main {
+    padding: 24px;
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .kpi {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 22px;
+  }
+  .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .kpi .value { font-size: 28px; font-weight: 700; color: var(--brand); margin-top: 6px; }
+  .kpi { border-left: 4px solid var(--accent); }
+  .grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 20px;
+    margin-bottom: 20px;
+  }
+  .panel {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+  }
+  .panel h2 {
+    margin: 0 0 14px 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--brand);
+    text-transform: uppercase;
+    letter-spacing: .5px;
+  }
+  #map { height: 900px; border-radius: 6px; }
+  .chart-box { position: relative; height: 900px; }
+  .chart-box-sm { position: relative; height: 280px; }
+  .heatmap-wrap {
+    overflow-x: auto;
+  }
+  table.heatmap {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 12px;
+  }
+  table.heatmap th, table.heatmap td {
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    text-align: center;
+  }
+  table.heatmap th {
+    background: var(--brand-light);
+    color: var(--brand);
+    font-weight: 600;
+  }
+  table.heatmap th.pop {
+    text-align: left;
+    min-width: 220px;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+  }
+  table.heatmap td.pop {
+    text-align: left;
+    background: #fafbfd;
+    font-weight: 500;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+  }
+  table.heatmap td.total {
+    font-weight: 700;
+    background: var(--brand-light);
+    color: var(--brand);
+  }
+  .legend {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  .legend .box {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border-radius: 3px;
+    vertical-align: middle;
+    margin-right: 4px;
+  }
+  .leaflet-popup-content {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .leaflet-popup-content strong { color: var(--brand); }
+  footer {
+    text-align: center;
+    padding: 20px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  @media (max-width: 1100px) {
+    .grid { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Portraits Chinois — couverture du réseau</h1>
+    <div class="sub">Newsletter Procivis · période 2021 → 2026 · portraits publiés uniquement</div>
+  </div>
+  <div class="year-picker" id="yearPicker"></div>
+</header>
+
+<main>
+  <div class="kpis">
+    <div class="kpi"><div class="label">Portraits publiés</div><div class="value" id="kpiCount">–</div></div>
+    <div class="kpi"><div class="label">Populations couvertes</div><div class="value" id="kpiPops">–</div></div>
+    <div class="kpi"><div class="label">Populations non touchées</div><div class="value" id="kpiMiss">–</div></div>
+    <div class="kpi"><div class="label">Top structure</div><div class="value" id="kpiTop" style="font-size:18px">–</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Carte du réseau</h2>
+      <div id="map"></div>
+      <div class="legend">
+        <span><span class="box" style="background:#4B7B1F"></span>Population couverte (taille = nombre de portraits)</span>
+        <span><span class="box" style="background:#c9c9c9"></span>Non couverte sur la période</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Classement des structures</h2>
+      <div class="chart-box"><canvas id="barChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="grid" style="grid-template-columns: 1fr 1fr">
+    <div class="panel">
+      <h2>Rythme de publication</h2>
+      <div class="chart-box-sm"><canvas id="timelineChart"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Parité hommes / femmes</h2>
+      <div id="parityBlock">
+        <div id="parityGlobal" style="display:flex;align-items:center;gap:18px;margin-bottom:14px;">
+          <div style="flex:1">
+            <div style="display:flex;height:34px;border-radius:6px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--border)">
+              <div id="parityBarH" style="background:#4B7B1F;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:13px"></div>
+              <div id="parityBarF" style="background:#A8D65A;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:13px"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:12px;color:var(--muted)">
+              <span><span style="display:inline-block;width:10px;height:10px;background:#4B7B1F;border-radius:2px;vertical-align:middle;margin-right:4px"></span>Hommes <strong id="parityCountH" style="color:var(--text)"></strong></span>
+              <span><strong id="parityCountF" style="color:var(--text)"></strong> Femmes <span style="display:inline-block;width:10px;height:10px;background:#A8D65A;border-radius:2px;vertical-align:middle;margin-left:4px"></span></span>
+            </div>
+          </div>
+        </div>
+        <div class="chart-box-sm" style="height:200px"><canvas id="parityYearChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Matrice populations × années</h2>
+    <div class="heatmap-wrap" id="heatmapWrap"></div>
+  </div>
+</main>
+
+<footer>Généré le 10/04/2026 · données extraites du planning Portraits Chinois</footer>
+
+<script>
+const PAYLOAD = {"data": [{"date": "2021-02-05", "year": 2021, "month": 2, "prenom": "Mathieu", "nom": "Massot", "societe": "Groupe FDI", "population": "FDI Procivis", "gender": "H"}, {"date": "2021-02-12", "year": 2021, "month": 2, "prenom": "Jean-Pierre", "nom": "Mouchard", "societe": "Procivis", "population": "Procivis Nouvelle Aquitaine", "gender": "H"}, {"date": "2021-02-19", "year": 2021, "month": 2, "prenom": "Sonia", "nom": "Valembois Duval", "societe": "Groupe Tisserin", "population": "Tisserin", "gender": "F"}, {"date": "2021-02-26", "year": 2021, "month": 2, "prenom": "Karin", "nom": "Julien", "societe": "LogiRep et Comité exécutif Groupe Polygis", "population": "Logicap Ile-de-France", "gender": "F"}, {"date": "2021-03-05", "year": 2021, "month": 3, "prenom": "Marylène", "nom": "Graffin", "societe": "SACICAP Procivis/Procivis Ues-AP", "population": "Procivis Bourgogne Nord", "gender": "F"}, {"date": "2021-03-26", "year": 2021, "month": 3, "prenom": "Fabio", "nom": "Mastroianni", "societe": "Procivis", "population": "Les Frigos", "gender": "H"}, {"date": "2021-04-02", "year": 2021, "month": 4, "prenom": "Cyril", "nom": "Gasparotto", "societe": "Procivis", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "H"}, {"date": "2021-04-09", "year": 2021, "month": 4, "prenom": "Luigi", "nom": "Lanfranconi", "societe": "Edifides", "population": "Procivis Calvados", "gender": "H"}, {"date": "2021-04-16", "year": 2021, "month": 4, "prenom": "Elisabeth", "nom": "Reffay", "societe": "SACICAP Procivis", "population": "Les Frigos", "gender": "F"}, {"date": "2021-04-23", "year": 2021, "month": 4, "prenom": "Christian", "nom": "Coste", "societe": "Procivis", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2021-04-30", "year": 2021, "month": 4, "prenom": "Adama", "nom": "Traore", "societe": "IMMO de France", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2021-05-07", "year": 2021, "month": 5, "prenom": "Elodie", "nom": "Hassenforder", "societe": "IMMo de France", "population": "Procivis Forez-Velay", "gender": "F"}, {"date": "2021-05-14", "year": 2021, "month": 5, "prenom": "Emmanuel", "nom": "Augerd", "societe": "Procivis", "population": "SLCI", "gender": "H"}, {"date": "2021-05-21", "year": 2021, "month": 5, "prenom": "Marc", "nom": "Sahut", "societe": "Procivis", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "H"}, {"date": "2021-05-28", "year": 2021, "month": 5, "prenom": "Christophe", "nom": "Glock", "societe": "Procivis/Amélogis", "population": "Procivis Alsace", "gender": "H"}, {"date": "2021-06-04", "year": 2021, "month": 6, "prenom": "Magali", "nom": "Tornato", "societe": "Procivis-SACICAP", "population": "Procivis Franche Comte", "gender": "F"}, {"date": "2021-06-11", "year": 2021, "month": 6, "prenom": "Thierry", "nom": "Clemenson", "societe": "Valrim", "population": "Procivis Vallee du Rhone", "gender": "H"}, {"date": "2021-06-18", "year": 2021, "month": 6, "prenom": "Marion", "nom": "Barranco", "societe": "Groupe IGC", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2021-06-25", "year": 2021, "month": 6, "prenom": "Flavie", "nom": "Allegret-Pillaud", "societe": "Pluralis", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2021-07-02", "year": 2021, "month": 7, "prenom": "Corinne", "nom": "Thevenin", "societe": "Procivis", "population": "Procivis Ain", "gender": "F"}, {"date": "2021-07-09", "year": 2021, "month": 7, "prenom": "Nadège", "nom": "Lemire", "societe": "IMMO de France", "population": "Logicap Ile-de-France", "gender": "F"}, {"date": "2021-07-16", "year": 2021, "month": 7, "prenom": "Christelle", "nom": "Marseille", "societe": "IMMO de France", "population": "Logicap Ile-de-France", "gender": "F"}, {"date": "2021-07-23", "year": 2021, "month": 7, "prenom": "Florence", "nom": "Morin", "societe": "Procivis", "population": "Procivis Bourgogne Sud Allier", "gender": "F"}, {"date": "2021-07-30", "year": 2021, "month": 7, "prenom": "Alice", "nom": "Montagne", "societe": "Groupe Habiter", "population": "Procivis Savoie", "gender": "F"}, {"date": "2021-08-27", "year": 2021, "month": 8, "prenom": "Alexis", "nom": "Remande", "societe": "Pluralis", "population": "Procivis Alpes-Dauphine", "gender": "H"}, {"date": "2021-09-03", "year": 2021, "month": 9, "prenom": "Louis", "nom": "Lepioufle", "societe": "Groupe CIB", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "H"}, {"date": "2021-09-10", "year": 2021, "month": 9, "prenom": "Xavier", "nom": "Granger", "societe": "CIFP Promotion Immobilière", "population": "Procivis PACA", "gender": "H"}, {"date": "2021-09-17", "year": 2021, "month": 9, "prenom": "Pascal", "nom": "Barbottin", "societe": "Groupe Midi Habitat", "population": "Midi Habitat", "gender": "H"}, {"date": "2021-09-24", "year": 2021, "month": 9, "prenom": "Christelle", "nom": "Lempire", "societe": "Compagnie immobilière", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2021-10-01", "year": 2021, "month": 10, "prenom": "Didier", "nom": "Monnot", "societe": "Procivis Logement Social/Pluralis et Groupe Procivis", "population": "Procivis Alpes-Dauphine", "gender": "H"}, {"date": "2021-10-08", "year": 2021, "month": 10, "prenom": "Régis", "nom": "Guerois", "societe": "Groupe Polimmo", "population": "Procivis Bretagne", "gender": "H"}, {"date": "2021-10-15", "year": 2021, "month": 10, "prenom": "Alexandra", "nom": "Marlier", "societe": "Procivis", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2021-10-22", "year": 2021, "month": 10, "prenom": "Jean-Charles", "nom": "Jacquot", "societe": "Groupe Tisserin", "population": "Tisserin", "gender": "H"}, {"date": "2021-10-29", "year": 2021, "month": 10, "prenom": "Brigitte", "nom": "Devienne", "societe": "Procivis", "population": "Procivis Vallee du Rhone", "gender": "F"}, {"date": "2021-11-05", "year": 2021, "month": 11, "prenom": "Frédérique", "nom": "Carlet", "societe": "Groupe Procivis", "population": "Procivis Ain", "gender": "F"}, {"date": "2021-11-12", "year": 2021, "month": 11, "prenom": "Audrey", "nom": "Saracca", "societe": "Evel", "population": "EVEL", "gender": "F"}, {"date": "2021-11-19", "year": 2021, "month": 11, "prenom": "Guy", "nom": "Tissandier", "societe": "SACICAP/Groupe ACI/CICO Promotion", "population": "Procivis Puy de Dome", "gender": "H"}, {"date": "2021-11-26", "year": 2021, "month": 11, "prenom": "Jean-Luc", "nom": "Demeure", "societe": "Procivis/IMMO de France", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2021-12-03", "year": 2021, "month": 12, "prenom": "Caroline", "nom": "Graziano", "societe": "Groupe Valrim", "population": "Procivis Vallee du Rhone", "gender": "F"}, {"date": "2021-12-10", "year": 2021, "month": 12, "prenom": "Stéphane", "nom": "Verhulst", "societe": "Groupe Gambetta", "population": "Gambetta - Procivis Anjou", "gender": "H"}, {"date": "2021-12-17", "year": 2021, "month": 12, "prenom": "Nicolas", "nom": "Jeandel", "societe": "Pierres & Territoires", "population": "Procivis Alsace", "gender": "H"}, {"date": "2021-12-24", "year": 2021, "month": 12, "prenom": "Anne", "nom": "Cleaud", "societe": "CISN SERVICES", "population": "CISN", "gender": "F"}, {"date": "2021-12-31", "year": 2021, "month": 12, "prenom": "Stéphane", "nom": "Ohayon", "societe": "Immo de France de Nanterre & Pontoise", "population": "Logicap Ile-de-France", "gender": "H"}, {"date": "2022-01-07", "year": 2022, "month": 1, "prenom": "Julia", "nom": "Le Lann", "societe": "CIF DE NANTES", "population": "CIF Nantes", "gender": "F"}, {"date": "2022-01-14", "year": 2022, "month": 1, "prenom": "Sébastien", "nom": "Gressent", "societe": "Edifides", "population": "Procivis Calvados", "gender": "H"}, {"date": "2022-01-21", "year": 2022, "month": 1, "prenom": "Sylvain", "nom": "Mandrillon", "societe": "groupe Polimmo", "population": "Procivis Bretagne", "gender": "H"}, {"date": "2022-01-28", "year": 2022, "month": 1, "prenom": "Catherine", "nom": "Bercy", "societe": "Compagnie immobilière Nouvelle Aquitaine", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2022-02-04", "year": 2022, "month": 2, "prenom": "Xavier", "nom": "Fromage", "societe": "de SEFI, groupe SLCI", "population": "SLCI", "gender": "H"}, {"date": "2022-02-11", "year": 2022, "month": 2, "prenom": "Caroline", "nom": "Baudou", "societe": "Compagnie immobilière CIFV", "population": "Procivis Forez-Velay", "gender": "F"}, {"date": "2022-02-18", "year": 2022, "month": 2, "prenom": "Marlène", "nom": "Cure", "societe": "Procivis Sud Massif central", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "F"}, {"date": "2022-02-25", "year": 2022, "month": 2, "prenom": "Louise", "nom": "Monseur", "societe": "Procivis Provence", "population": "Procivis Provence", "gender": "F"}, {"date": "2022-03-04", "year": 2022, "month": 3, "prenom": "Claire", "nom": "Goursau", "societe": "PIERRE PASSION", "population": "Midi Habitat", "gender": "F"}, {"date": "2022-03-11", "year": 2022, "month": 3, "prenom": "Sylvain", "nom": "Kirsch", "societe": "groupe FDI", "population": "FDI Procivis", "gender": "H"}, {"date": "2022-03-18", "year": 2022, "month": 3, "prenom": "Benoit", "nom": "de Montgrand", "societe": "de Régie Lescuyer et Associés et de Quadral Immobilier", "population": "SLCI", "gender": "H"}, {"date": "2022-03-25", "year": 2022, "month": 3, "prenom": "Alpha", "nom": "Diallo", "societe": "Bordeaux", "population": "Procivis Nouvelle Aquitaine", "gender": "H"}, {"date": "2022-04-01", "year": 2022, "month": 4, "prenom": "Karim", "nom": "Bentout", "societe": "Immo de France Versailles", "population": "Logicap Ile-de-France", "gender": "H"}, {"date": "2022-04-08", "year": 2022, "month": 4, "prenom": "Andréa", "nom": "FECHANT LIN", "societe": "Immo de France Ouest", "population": "Procivis Ouest", "gender": "F"}, {"date": "2022-04-15", "year": 2022, "month": 4, "prenom": "ROHEL", "nom": "Céline", "societe": "GAMBETTA", "population": "Gambetta - Procivis Anjou", "gender": "F"}, {"date": "2022-04-22", "year": 2022, "month": 4, "prenom": "BARRA", "nom": "Sylvie", "societe": "MAS PROVENCE Vaucluse", "population": "Procivis Provence", "gender": "F"}, {"date": "2022-04-29", "year": 2022, "month": 4, "prenom": "RENARD", "nom": "karine", "societe": "Pluralis", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2022-05-06", "year": 2022, "month": 5, "prenom": "Corriaux", "nom": "Julien", "societe": "Forézienne de Promotion", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2022-05-13", "year": 2022, "month": 5, "prenom": "Louise-Anne", "nom": "Corot", "societe": "Nacarat", "population": "Tisserin", "gender": "F"}, {"date": "2022-05-20", "year": 2022, "month": 5, "prenom": "Richardson", "nom": "Jackson", "societe": null, "population": "Hors réseau Procivis", "gender": "H"}, {"date": "2022-05-27", "year": 2022, "month": 5, "prenom": "Ruzzica", "nom": "Anthony", "societe": "SLCI - sefi-terrains", "population": "SLCI", "gender": "F"}, {"date": "2022-06-03", "year": 2022, "month": 6, "prenom": "BILLIAUX", "nom": "Benoit", "societe": "POLIMMO", "population": "Procivis Bretagne", "gender": "H"}, {"date": "2022-06-10", "year": 2022, "month": 6, "prenom": "BARTOLETTI", "nom": "Sarah", "societe": "FDI", "population": "FDI Procivis", "gender": "F"}, {"date": "2022-06-17", "year": 2022, "month": 6, "prenom": "Pahlavi", "nom": "Aymeric , chez le Groupe Gambetta", "societe": "GAMBETTA", "population": "Gambetta - Procivis Anjou", "gender": "H"}, {"date": "2022-06-24", "year": 2022, "month": 6, "prenom": "BENETEAU", "nom": "Jade", "societe": "Polimmo la maison", "population": "Procivis Bretagne", "gender": "F"}, {"date": "2022-07-01", "year": 2022, "month": 7, "prenom": "Planchon", "nom": "Elsa", "societe": "ISALIS", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2022-07-08", "year": 2022, "month": 7, "prenom": "Lastennet", "nom": "Elodie", "societe": "SECIB", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "F"}, {"date": "2022-07-15", "year": 2022, "month": 7, "prenom": "Ravoyard", "nom": "Mathilde", "societe": "SMC", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "F"}, {"date": "2022-07-22", "year": 2022, "month": 7, "prenom": null, "nom": "amandine.fonsegrive@lesmaisonsaura.com", "societe": "CIMI BORDEAUX", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2022-07-29", "year": 2022, "month": 7, "prenom": "CAILLEUX", "nom": "Astrid", "societe": "SA HLM - LES FOYERS", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "F"}, {"date": "2022-09-02", "year": 2022, "month": 9, "prenom": "Kerleroux", "nom": "Benedicte", "societe": "POLIMMO BRETAGNE", "population": "Procivis Bretagne", "gender": "F"}, {"date": "2022-09-09", "year": 2022, "month": 9, "prenom": "Decofour", "nom": "Clement", "societe": "Helio amenagement", "population": "Procivis Bretagne", "gender": "H"}, {"date": "2022-09-16", "year": 2022, "month": 9, "prenom": "RAVASSOT", "nom": "THOMAS", "societe": "PLURIMMO", "population": "Procivis Alpes-Dauphine", "gender": "H"}, {"date": "2022-09-23", "year": 2022, "month": 9, "prenom": "FAURITE", "nom": "Doriane", "societe": "Valrim", "population": "Procivis Vallee du Rhone", "gender": "F"}, {"date": "2022-09-30", "year": 2022, "month": 9, "prenom": "Larochette", "nom": "Jerome", "societe": "AVEYRON HABITAT", "population": "Aveyron Habitat", "gender": "H"}, {"date": "2022-10-07", "year": 2022, "month": 10, "prenom": "Ferry", "nom": "Vincent", "societe": "Edifides", "population": "Procivis Calvados", "gender": "H"}, {"date": "2022-10-14", "year": 2022, "month": 10, "prenom": "Corpet", "nom": "Suzanne", "societe": "Arcade", "population": "SCCI Arcade", "gender": "F"}, {"date": "2022-10-21", "year": 2022, "month": 10, "prenom": "Legloanec", "nom": "Pierre-Marie", "societe": "SLCI - PROCIVIS RHONE", "population": "SLCI", "gender": "H"}, {"date": "2022-10-28", "year": 2022, "month": 10, "prenom": "Zanella", "nom": "Sylvie", "societe": "Pluralis", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2022-11-04", "year": 2022, "month": 11, "prenom": "Pagès", "nom": "Thomas", "societe": "Sud Massif Central", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "H"}, {"date": "2022-11-11", "year": 2022, "month": 11, "prenom": "Nedonchelle", "nom": "Matthieu", "societe": "CISN", "population": "CISN", "gender": "H"}, {"date": "2022-11-18", "year": 2022, "month": 11, "prenom": "Allard", "nom": "Stéphane", "societe": null, "population": "Logicap Ile-de-France", "gender": "H"}, {"date": "2022-11-25", "year": 2022, "month": 11, "prenom": "Le Provost", "nom": "Yoann", "societe": "CIF DE NANTES", "population": "CIF Nantes", "gender": "H"}, {"date": "2022-12-02", "year": 2022, "month": 12, "prenom": "Guyard", "nom": "Jocelyn", "societe": "SA LES FOYERS", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "H"}, {"date": "2022-12-09", "year": 2022, "month": 12, "prenom": "Mercier", "nom": "Estelle", "societe": null, "population": "CISN", "gender": "F"}, {"date": "2022-12-16", "year": 2022, "month": 12, "prenom": "Depuile", "nom": "Gautier", "societe": null, "population": "Non identifié", "gender": "H"}, {"date": "2022-12-23", "year": 2022, "month": 12, "prenom": "Fouin", "nom": "Frédéric", "societe": "Procivis Ouest", "population": "Procivis Ouest", "gender": "H"}, {"date": "2022-12-30", "year": 2022, "month": 12, "prenom": "Landrieux", "nom": "Etienne", "societe": "Edifides", "population": "Procivis Calvados", "gender": "H"}, {"date": "2023-01-06", "year": 2023, "month": 1, "prenom": "Yannick", "nom": "BORDE", "societe": "Procivis Ouest", "population": "Procivis Ouest", "gender": "H"}, {"date": "2023-01-13", "year": 2023, "month": 1, "prenom": "Arthur", "nom": "Glatard", "societe": "Immo de France PIDF", "population": "Logicap Ile-de-France", "gender": "H"}, {"date": "2023-01-20", "year": 2023, "month": 1, "prenom": "Céline", "nom": "CLAIR", "societe": "Pluralis", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2023-01-27", "year": 2023, "month": 1, "prenom": "Laurie", "nom": "Maqueda", "societe": "I2F Rhone", "population": "Procivis Forez-Velay", "gender": "F"}, {"date": "2023-02-03", "year": 2023, "month": 2, "prenom": "Priscillia", "nom": "Coulon", "societe": "SMC", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "F"}, {"date": "2023-02-10", "year": 2023, "month": 2, "prenom": "Pascal", "nom": "Pouly", "societe": "Valrim", "population": "Procivis Vallee du Rhone", "gender": "H"}, {"date": "2023-02-17", "year": 2023, "month": 2, "prenom": "Benoit", "nom": "Robert", "societe": "GROUPA HABITER", "population": "Procivis Savoie", "gender": "H"}, {"date": "2023-02-24", "year": 2023, "month": 2, "prenom": "Céline", "nom": "Allard", "societe": "Edifides", "population": "Procivis Calvados", "gender": "F"}, {"date": "2023-03-03", "year": 2023, "month": 3, "prenom": "Bertrand", "nom": "GUYOT", "societe": "FDI", "population": "FDI Procivis", "gender": "H"}, {"date": "2023-03-17", "year": 2023, "month": 3, "prenom": "Fathi", "nom": "Bendarraz", "societe": "SECIB", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "H"}, {"date": "2023-03-24", "year": 2023, "month": 3, "prenom": "Mathieu", "nom": "Larnicol", "societe": "Polimmo", "population": "Procivis Bretagne", "gender": "H"}, {"date": "2023-03-31", "year": 2023, "month": 3, "prenom": "Emma", "nom": "Garnier", "societe": "Pluralis", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2023-04-07", "year": 2023, "month": 4, "prenom": "Mina", "nom": "Delcroix Belasri", "societe": "Cina", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2023-04-14", "year": 2023, "month": 4, "prenom": "Olivier", "nom": "SALAS", "societe": "CIFP", "population": "Procivis PACA", "gender": "H"}, {"date": "2023-04-21", "year": 2023, "month": 4, "prenom": "Alexandra", "nom": "Caucheteux", "societe": "FDI", "population": "FDI Procivis", "gender": "F"}, {"date": "2023-04-28", "year": 2023, "month": 4, "prenom": "Chrisrtine", "nom": "Gonzalo", "societe": "Procivis AS", "population": "Procivis Aquitaine Sud", "gender": "F"}, {"date": "2023-06-09", "year": 2023, "month": 6, "prenom": "Sophie", "nom": "JORET", "societe": "Polylogis", "population": "Logicap Ile-de-France", "gender": "F"}, {"date": "2023-06-16", "year": 2023, "month": 6, "prenom": "Philippe", "nom": "DENOYEL", "societe": "SMC", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "H"}, {"date": "2023-06-23", "year": 2023, "month": 6, "prenom": "Alexandre", "nom": "LEBRUN", "societe": "Tisserin", "population": "Tisserin", "gender": "H"}, {"date": "2023-06-30", "year": 2023, "month": 6, "prenom": "Laetitia", "nom": "LARAT", "societe": "CIFV", "population": "Procivis Forez-Velay", "gender": "F"}, {"date": "2023-07-07", "year": 2023, "month": 7, "prenom": "Cécile", "nom": "Mary-Mufraggi", "societe": "PNA", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2023-07-14", "year": 2023, "month": 7, "prenom": "Stéphanie", "nom": "Lesuffleur", "societe": "Edifides", "population": "Procivis Calvados", "gender": "F"}, {"date": "2023-07-21", "year": 2023, "month": 7, "prenom": "Julien", "nom": "GUG", "societe": "Procivis Alsace", "population": "Procivis Alsace", "gender": "H"}, {"date": "2023-07-28", "year": 2023, "month": 7, "prenom": "Yann", "nom": "MAZURIER", "societe": "POLIMMO", "population": "Procivis Bretagne", "gender": "H"}, {"date": "2023-08-25", "year": 2023, "month": 8, "prenom": "Cindy", "nom": "KADDOURI", "societe": "SYNCHRO IMMO", "population": "Procivis Alsace", "gender": "F"}, {"date": "2023-09-01", "year": 2023, "month": 9, "prenom": "Pierre", "nom": "LEJEUNE", "societe": "PROCIVIS PROVENCE", "population": "Procivis Provence", "gender": "H"}, {"date": "2024-01-05", "year": 2024, "month": 1, "prenom": "Ari", "nom": "DRAI", "societe": "SLCI", "population": "SLCI", "gender": "H"}, {"date": "2024-01-12", "year": 2024, "month": 1, "prenom": "Guillaume", "nom": "MACHER", "societe": "Procivis - Les Frigos", "population": "Les Frigos", "gender": "H"}, {"date": "2024-01-19", "year": 2024, "month": 1, "prenom": "Charlotte", "nom": "VERNEY", "societe": "PLURALIS", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2024-02-02", "year": 2024, "month": 2, "prenom": "Vincent", "nom": "CLOUS", "societe": "Edifides", "population": "Procivis Calvados", "gender": "H"}, {"date": "2024-02-09", "year": 2024, "month": 2, "prenom": "Corinne", "nom": "BARLET", "societe": "groupe Habiter", "population": "Procivis Savoie", "gender": "F"}, {"date": "2024-02-16", "year": 2024, "month": 2, "prenom": "Hélène", "nom": "FOURNIS", "societe": "CISN", "population": "CISN", "gender": "F"}, {"date": "2024-02-23", "year": 2024, "month": 2, "prenom": "Anthony", "nom": "PONTHIEUX", "societe": "NACARAT", "population": "Tisserin", "gender": "H"}, {"date": "2024-03-01", "year": 2024, "month": 3, "prenom": "Eric", "nom": "Maillot", "societe": "PNA", "population": "Procivis Nouvelle Aquitaine", "gender": "H"}, {"date": "2024-03-08", "year": 2024, "month": 3, "prenom": "Loic", "nom": "HENLIN", "societe": "PROCIVIS EURE ET LOIR", "population": "Procivis Eure et Loir", "gender": "H"}, {"date": "2024-03-15", "year": 2024, "month": 3, "prenom": "Pierre Jean", "nom": "LELIEVRE", "societe": "SECIB", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "H"}, {"date": "2024-03-22", "year": 2024, "month": 3, "prenom": "Jerome", "nom": "BECKER", "societe": "VALRIM", "population": "Procivis Vallee du Rhone", "gender": "H"}, {"date": "2024-03-29", "year": 2024, "month": 3, "prenom": "Edouard", "nom": "GIFFON", "societe": "SLCI espace immo", "population": "SLCI", "gender": "H"}, {"date": "2024-04-05", "year": 2024, "month": 4, "prenom": "Samuel", "nom": "STEFANINI", "societe": "PLURALIS", "population": "Procivis Alpes-Dauphine", "gender": "H"}, {"date": "2024-04-19", "year": 2024, "month": 4, "prenom": "Stéphane", "nom": "CHEMOUILI", "societe": "PO", "population": "Procivis Ouest", "gender": "H"}, {"date": "2024-04-26", "year": 2024, "month": 4, "prenom": "Florence", "nom": "SOULIGNAC", "societe": "Procivis Aquitaine Sud", "population": "Procivis Aquitaine Sud", "gender": "F"}, {"date": "2024-05-17", "year": 2024, "month": 5, "prenom": "Valerie", "nom": "CALIONI", "societe": "PROCIVIS BSA", "population": "Procivis Bourgogne Sud Allier", "gender": "F"}, {"date": "2024-05-24", "year": 2024, "month": 5, "prenom": "Jerome", "nom": "MAZARS", "societe": "Aveyron habitat - smc", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "H"}, {"date": "2024-06-21", "year": 2024, "month": 6, "prenom": "Pierre", "nom": "DESSORT", "societe": "NACARAT", "population": "Tisserin", "gender": "H"}, {"date": "2024-06-28", "year": 2024, "month": 6, "prenom": "Alexandra", "nom": "BELLIER", "societe": "PLURALIS", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2024-07-05", "year": 2024, "month": 7, "prenom": "Christophe", "nom": "FOUGERES", "societe": "EDIFIDES", "population": "Procivis Calvados", "gender": "H"}, {"date": "2024-07-19", "year": 2024, "month": 7, "prenom": "Richard", "nom": "BERTIAU", "societe": "FDI", "population": "FDI Procivis", "gender": "H"}, {"date": "2024-07-26", "year": 2024, "month": 7, "prenom": "Aurelie", "nom": "RICHARD", "societe": "IDF SMC", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "F"}, {"date": "2024-08-02", "year": 2024, "month": 8, "prenom": "Virginie", "nom": "WYDOOGHE", "societe": "TISSERIN", "population": "Tisserin", "gender": "F"}, {"date": "2024-08-23", "year": 2024, "month": 8, "prenom": "Didier", "nom": "CLAUDINON", "societe": "cifv", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2024-08-30", "year": 2024, "month": 8, "prenom": "Juliette", "nom": "HOUDRET", "societe": "PROCIVIS ALSACE", "population": "Procivis Alsace", "gender": "F"}, {"date": "2024-09-06", "year": 2024, "month": 9, "prenom": "Sophie", "nom": "Grimaldi", "societe": "SNCF HABITAT", "population": "SNCF - Habitat", "gender": "F"}, {"date": "2024-09-13", "year": 2024, "month": 9, "prenom": "Julia", "nom": "Drouin", "societe": "FDI", "population": "FDI Procivis", "gender": "F"}, {"date": "2024-09-20", "year": 2024, "month": 9, "prenom": "Geraldine", "nom": "Pisela", "societe": "Pluralis", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2024-09-27", "year": 2024, "month": 9, "prenom": "Mickael", "nom": "ROMME", "societe": "BSB", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "H"}, {"date": "2024-10-11", "year": 2024, "month": 10, "prenom": "Vincent", "nom": "HEYER", "societe": "I2F IDF", "population": "Logicap Ile-de-France", "gender": "H"}, {"date": "2024-10-18", "year": 2024, "month": 10, "prenom": "Stéphane", "nom": "Canonne", "societe": "CINA", "population": "Procivis Nouvelle Aquitaine", "gender": "H"}, {"date": "2024-10-25", "year": 2024, "month": 10, "prenom": "Ingrid", "nom": "VERHOEVEN", "societe": "Groupe CIB", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "F"}, {"date": "2024-11-01", "year": 2024, "month": 11, "prenom": "Sophie", "nom": "Dupont", "societe": "SLCI Groupe", "population": "SLCI", "gender": "F"}, {"date": "2024-11-08", "year": 2024, "month": 11, "prenom": "Ingrid", "nom": "CAPPELLE", "societe": "AVEYRON HABITAT", "population": "Aveyron Habitat", "gender": "F"}, {"date": "2024-11-15", "year": 2024, "month": 11, "prenom": "Véronique", "nom": "BLANC", "societe": "PIERRE PASSION", "population": "Midi Habitat", "gender": "F"}, {"date": "2024-11-22", "year": 2024, "month": 11, "prenom": "Mehdi", "nom": "Landolsi", "societe": "Procivis PACA", "population": "Les Frigos", "gender": "H"}, {"date": "2024-11-29", "year": 2024, "month": 11, "prenom": "Christelle", "nom": "BARBEREAU", "societe": "CISN résidences locatives", "population": "CISN", "gender": "F"}, {"date": "2024-12-06", "year": 2024, "month": 12, "prenom": "Ingrid", "nom": "Remise", "societe": "FDI", "population": "FDI Procivis", "gender": "F"}, {"date": "2024-12-13", "year": 2024, "month": 12, "prenom": "Thomas", "nom": "JOUSSET", "societe": "CIS PROMOTION", "population": "Procivis Savoie", "gender": "H"}, {"date": "2024-12-20", "year": 2024, "month": 12, "prenom": "Benoit", "nom": "COMBEY", "societe": "4807 PROMOTION", "population": "Procivis Haute Savoie", "gender": "H"}, {"date": "2024-12-27", "year": 2024, "month": 12, "prenom": "Emilie", "nom": "MOLINARO", "societe": "Maisons Axial", "population": "SLCI", "gender": "F"}, {"date": "2025-01-03", "year": 2025, "month": 1, "prenom": "Laurent", "nom": "CAFFIN", "societe": "CISN", "population": "CISN", "gender": "H"}, {"date": "2025-01-10", "year": 2025, "month": 1, "prenom": "Isabelle", "nom": "DABILLY", "societe": "BSB les Foyers", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "F"}, {"date": "2025-01-17", "year": 2025, "month": 1, "prenom": "Cécile", "nom": "Selles", "societe": "Immo de France PIDF", "population": "Logicap Ile-de-France", "gender": "F"}, {"date": "2025-01-24", "year": 2025, "month": 1, "prenom": "Guillaume", "nom": "VIGUIER", "societe": "Pierre passion", "population": "Midi Habitat", "gender": "H"}, {"date": "2025-01-31", "year": 2025, "month": 1, "prenom": "Karine", "nom": "Caudron", "societe": "Procivis Ouest-Immo de France Ouest", "population": "Procivis Ouest", "gender": "F"}, {"date": "2025-02-07", "year": 2025, "month": 2, "prenom": "Audrey", "nom": "KERGOSIEN", "societe": "FDI", "population": "FDI Procivis", "gender": "F"}, {"date": "2025-02-14", "year": 2025, "month": 2, "prenom": "Minah", "nom": "Mostafazadah", "societe": "SLCI", "population": "SLCI", "gender": "F"}, {"date": "2025-02-21", "year": 2025, "month": 2, "prenom": "Olivier", "nom": "MARCOUX", "societe": "CIFV-FOYER ROANNAIS", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2025-02-28", "year": 2025, "month": 2, "prenom": "Ingrid", "nom": "MARTINS MAGALHAES", "societe": "GROUPE CIF DE NANTES", "population": "CIF Nantes", "gender": "F"}, {"date": "2025-03-07", "year": 2025, "month": 3, "prenom": "Fabien", "nom": "BREMARD", "societe": "PLURALIS", "population": "Procivis Alpes-Dauphine", "gender": "H"}, {"date": "2025-03-14", "year": 2025, "month": 3, "prenom": "Agnes", "nom": "BOUE", "societe": "PIERRE PASSION", "population": "Midi Habitat", "gender": "F"}, {"date": "2025-03-21", "year": 2025, "month": 3, "prenom": "Mohamed", "nom": "CHEMAMI", "societe": "LA FOREZIENNE", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2025-03-28", "year": 2025, "month": 3, "prenom": "Sarah", "nom": "FOURNIER", "societe": "BSB LES FOYERS", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "F"}, {"date": "2025-04-04", "year": 2025, "month": 4, "prenom": "Patrice", "nom": "AIGOUY", "societe": "Aveyron Habitat", "population": "Aveyron Habitat", "gender": "H"}, {"date": "2025-04-11", "year": 2025, "month": 4, "prenom": "Cécile", "nom": "HERVE", "societe": "CINA - PNA - IGC RENOV", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2025-04-18", "year": 2025, "month": 4, "prenom": "Melissa", "nom": "JACQUET", "societe": "PLURALIS", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2025-04-25", "year": 2025, "month": 4, "prenom": "Jean-Louis", "nom": "Astic", "societe": "Valrim", "population": "Procivis Vallee du Rhone", "gender": "H"}, {"date": "2025-05-02", "year": 2025, "month": 5, "prenom": "Yann", "nom": "LE MENTEC", "societe": "BSB LES FOYERS", "population": "CIB (Coopérative Immobilière de Bretagne)", "gender": "H"}, {"date": "2025-05-09", "year": 2025, "month": 5, "prenom": "Pierre", "nom": "GRAEFF", "societe": "REDURON - CIFV", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2025-05-16", "year": 2025, "month": 5, "prenom": "Jérôme", "nom": "LAVABRE", "societe": "Aveyron Habitat", "population": "Aveyron Habitat", "gender": "H"}, {"date": "2025-05-23", "year": 2025, "month": 5, "prenom": "Sylvain", "nom": "BARCELLA", "societe": "CINA - PNA -IMMO de France Aquitaine", "population": "Les Frigos", "gender": "H"}, {"date": "2025-06-20", "year": 2025, "month": 6, "prenom": "André", "nom": "MASSACRIER", "societe": "CIFV", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2025-06-27", "year": 2025, "month": 6, "prenom": "Guillaume", "nom": "TEINTURIER", "societe": "VALRIM", "population": "Procivis Vallee du Rhone", "gender": "H"}, {"date": "2025-07-04", "year": 2025, "month": 7, "prenom": "Mathilde", "nom": "TERRAL", "societe": "AVEYRON HABITAT", "population": "Aveyron Habitat", "gender": "F"}, {"date": "2025-07-11", "year": 2025, "month": 7, "prenom": "Morgan", "nom": "DELAUNAY", "societe": "POLYLOGIS", "population": "Logicap Normandie", "gender": "F"}, {"date": "2025-07-18", "year": 2025, "month": 7, "prenom": "Vincent", "nom": "MARTIN", "societe": "PLURALIS", "population": "Procivis Alpes-Dauphine", "gender": "H"}, {"date": "2025-07-25", "year": 2025, "month": 7, "prenom": "Loic", "nom": "ROLLAND", "societe": "LA FOREZIENNE CIFV", "population": "Procivis Forez-Velay", "gender": "H"}, {"date": "2025-08-01", "year": 2025, "month": 8, "prenom": "Julien", "nom": "LAPARRE", "societe": "PNA", "population": "Procivis Nouvelle Aquitaine", "gender": "H"}, {"date": "2025-08-22", "year": 2025, "month": 8, "prenom": "Geraldine", "nom": "BORDEREAU", "societe": "CISN", "population": "CISN", "gender": "F"}, {"date": "2025-08-29", "year": 2025, "month": 8, "prenom": "Carine", "nom": "FOSSO", "societe": "Arcade", "population": "SCCI Arcade", "gender": "F"}, {"date": "2025-09-05", "year": 2025, "month": 9, "prenom": "Rémi", "nom": "FOULON", "societe": "NACARAT", "population": "Tisserin", "gender": "H"}, {"date": "2025-09-12", "year": 2025, "month": 9, "prenom": "Rachel", "nom": "GUILLON", "societe": "CIS", "population": "Procivis Savoie", "gender": "F"}, {"date": "2025-09-19", "year": 2025, "month": 9, "prenom": "Lucas", "nom": "CROUZET", "societe": "Pierre Passion", "population": "Midi Habitat", "gender": "H"}, {"date": "2025-10-03", "year": 2025, "month": 10, "prenom": "Clovis", "nom": "GRIFFATON", "societe": "IMMO DE France PACA", "population": "Procivis PACA", "gender": "H"}, {"date": "2025-10-10", "year": 2025, "month": 10, "prenom": "David", "nom": "LACROIX", "societe": "IGC", "population": "Procivis Nouvelle Aquitaine", "gender": "H"}, {"date": "2025-10-17", "year": 2025, "month": 10, "prenom": "Lucie", "nom": "VILLAS", "societe": "SMC", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "F"}, {"date": "2025-10-24", "year": 2025, "month": 10, "prenom": "Isabelle", "nom": "ARTUS", "societe": "AVEYRON HABITAT", "population": "Aveyron Habitat", "gender": "F"}, {"date": "2025-10-31", "year": 2025, "month": 10, "prenom": "Bénédicte", "nom": "BIZOUILLIER", "societe": "GROUPE CISN", "population": "CISN", "gender": "F"}, {"date": "2025-11-07", "year": 2025, "month": 11, "prenom": "Amaury", "nom": "DELOIGNON", "societe": "IDF TOULOUSE", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "F"}, {"date": "2025-11-14", "year": 2025, "month": 11, "prenom": "Frédéric", "nom": "FOURNIER", "societe": "CIS Immobilier", "population": "Procivis Savoie", "gender": "H"}, {"date": "2025-11-21", "year": 2025, "month": 11, "prenom": "Regine", "nom": "CHAMBET", "societe": "VALRIM", "population": "Procivis Vallee du Rhone", "gender": "F"}, {"date": "2025-11-28", "year": 2025, "month": 11, "prenom": "Romain", "nom": "AMBRY", "societe": "PNA", "population": "Procivis Nouvelle Aquitaine", "gender": "H"}, {"date": "2025-12-05", "year": 2025, "month": 12, "prenom": "Mathieu", "nom": "RIGAUX", "societe": "EVEL", "population": "EVEL", "gender": "H"}, {"date": "2025-12-12", "year": 2025, "month": 12, "prenom": "Laura", "nom": "DELOBEL", "societe": "PLURALIS", "population": "Procivis Alpes-Dauphine", "gender": "F"}, {"date": "2025-12-19", "year": 2025, "month": 12, "prenom": "Nadir", "nom": "ZOUHAIR", "societe": "fdi", "population": "FDI Procivis", "gender": "H"}, {"date": "2026-01-09", "year": 2026, "month": 1, "prenom": "Eric", "nom": "Barthélémy", "societe": "PIERRE PASSION", "population": "Midi Habitat", "gender": "H"}, {"date": "2026-01-16", "year": 2026, "month": 1, "prenom": "Didier", "nom": "MIGNERY", "societe": "POLYLOGIS - UP FACTOR", "population": "Tisserin", "gender": "H"}, {"date": "2026-01-30", "year": 2026, "month": 1, "prenom": "Eric", "nom": "SEGOND", "societe": "I2F SMC", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "H"}, {"date": "2026-02-06", "year": 2026, "month": 2, "prenom": "Cyrile", "nom": "LAGARDE", "societe": "BSA", "population": "Procivis Bourgogne Sud Allier", "gender": "H"}, {"date": "2026-02-13", "year": 2026, "month": 2, "prenom": "Thierry", "nom": "GILLOUIN", "societe": "CIF", "population": "Les Frigos", "gender": "H"}, {"date": "2026-02-20", "year": 2026, "month": 2, "prenom": "Leonie", "nom": "BEAUJON", "societe": "IGC", "population": "Procivis Nouvelle Aquitaine", "gender": "F"}, {"date": "2026-02-27", "year": 2026, "month": 2, "prenom": "Fabrice", "nom": "MONTANARI", "societe": "PIERRE PASSION", "population": "Midi Habitat", "gender": "H"}, {"date": "2026-03-06", "year": 2026, "month": 3, "prenom": "Julien", "nom": "JULIEN", "societe": "Immo de France Toulouse", "population": "Procivis Sud Massif Central Toulouse Pyrenees", "gender": "H"}, {"date": "2026-03-13", "year": 2026, "month": 3, "prenom": "Juliette", "nom": "BINDREIFF", "societe": "Procivis Alsace", "population": "Procivis Alsace", "gender": "F"}, {"date": "2026-03-20", "year": 2026, "month": 3, "prenom": "Harmony", "nom": "LAPALU", "societe": "PIERRE PASSION", "population": "Midi Habitat", "gender": "F"}, {"date": "2026-03-27", "year": 2026, "month": 3, "prenom": "Christian", "nom": "NUSS", "societe": "Amelogis / Procivis Alsace", "population": "Procivis Alsace", "gender": "H"}, {"date": "2026-04-03", "year": 2026, "month": 4, "prenom": "Dimitri", "nom": "BIR", "societe": "Pluralis", "population": "Les Frigos", "gender": "H"}, {"date": "2026-04-24", "year": 2026, "month": 4, "prenom": null, "nom": "WALDY", "societe": "PROCIVIS ALSACE", "population": "Procivis Alsace", "gender": "X"}, {"date": "2026-05-01", "year": 2026, "month": 5, "prenom": "Nicoals", "nom": "BOISIER", "societe": "BATIR ET LOGER", "population": "Procivis Forez-Velay", "gender": "H"}], "coords": {"Aveyron Habitat": {"ville": "Rodez", "lat": 44.3491, "lon": 2.575}, "CIB (Coopérative Immobilière de Bretagne)": {"ville": "Rennes", "lat": 48.1173, "lon": -1.6778}, "CIF Nantes": {"ville": "Nantes", "lat": 47.2184, "lon": -1.5536}, "CISN": {"ville": "Saint-Nazaire", "lat": 47.2734, "lon": -2.2136}, "Coopérative Immobilière de l'Orne": {"ville": "Alençon", "lat": 48.4311, "lon": 0.0917}, "EVEL": {"ville": "Épinal", "lat": 48.1736, "lon": 6.4494}, "FDI Procivis": {"ville": "Montpellier", "lat": 43.6108, "lon": 3.8767}, "Gambetta - Procivis Anjou": {"ville": "Angers", "lat": 47.4784, "lon": -0.5632}, "Immo de France Normandie": {"ville": "Rouen", "lat": 49.4432, "lon": 1.0993}, "Les Frigos": {"ville": "Paris", "lat": 48.8336, "lon": 2.3764}, "Logicap Ile-de-France": {"ville": "Paris", "lat": 48.8566, "lon": 2.3522}, "Logicap Normandie": {"ville": "Caen", "lat": 49.1829, "lon": -0.3707}, "Midi Habitat": {"ville": "Toulouse", "lat": 43.6047, "lon": 1.4442}, "Procivis Ain": {"ville": "Bourg-en-Bresse", "lat": 46.2044, "lon": 5.2281}, "Procivis Aisne Somme Oise": {"ville": "Amiens", "lat": 49.8941, "lon": 2.2958}, "Procivis Alpes-Dauphine": {"ville": "Grenoble", "lat": 45.1885, "lon": 5.7245}, "Procivis Alsace": {"ville": "Strasbourg", "lat": 48.5734, "lon": 7.7521}, "Procivis Aquitaine Sud": {"ville": "Bayonne", "lat": 43.4929, "lon": -1.4748}, "Procivis Berry": {"ville": "Bourges", "lat": 47.081, "lon": 2.3988}, "Procivis Bourgogne Sud Allier": {"ville": "Mâcon", "lat": 46.3068, "lon": 4.8285}, "Procivis Bourgogne Nord": {"ville": "Auxerre", "lat": 47.7982, "lon": 3.5731}, "Procivis Bretagne": {"ville": "Rennes", "lat": 48.107, "lon": -1.69}, "Procivis Calvados": {"ville": "Caen", "lat": 49.1829, "lon": -0.3707}, "Procivis Eure et Loir": {"ville": "Chartres", "lat": 48.447, "lon": 1.4893}, "Procivis Forez-Velay": {"ville": "Saint-Étienne", "lat": 45.4397, "lon": 4.3872}, "Procivis Franche Comte": {"ville": "Besançon", "lat": 47.2378, "lon": 6.0241}, "Procivis Haute Savoie": {"ville": "Annecy", "lat": 45.8992, "lon": 6.1294}, "Procivis Le Havre - Normandie": {"ville": "Le Havre", "lat": 49.4944, "lon": 0.1079}, "Procivis Lorraine": {"ville": "Metz", "lat": 49.1193, "lon": 6.1757}, "Procivis Manche": {"ville": "Saint-Lô", "lat": 49.1159, "lon": -1.0933}, "Procivis Midi Mediterannee": {"ville": "Perpignan", "lat": 42.6886, "lon": 2.8948}, "Procivis Nouvelle Aquitaine": {"ville": "Bordeaux", "lat": 44.8378, "lon": -0.5792}, "Procivis Ouest": {"ville": "Lorient", "lat": 47.7482, "lon": -3.3703}, "Procivis PACA": {"ville": "Nice", "lat": 43.7102, "lon": 7.262}, "Procivis Poitou Charentes": {"ville": "Poitiers", "lat": 46.5802, "lon": 0.3404}, "Procivis Provence": {"ville": "Marseille", "lat": 43.2965, "lon": 5.3698}, "Procivis Puy de Dome": {"ville": "Clermont-Ferrand", "lat": 45.7772, "lon": 3.087}, "Procivis Rives de Loire": {"ville": "Nantes", "lat": 47.2184, "lon": -1.5536}, "Procivis Savoie": {"ville": "Chambéry", "lat": 45.5646, "lon": 5.9178}, "Procivis Sud Massif Central Toulouse Pyrenees": {"ville": "Toulouse", "lat": 43.6, "lon": 1.45}, "Procivis Vallee du Rhone": {"ville": "Valence", "lat": 44.9334, "lon": 4.8924}, "Procivis Vivarais": {"ville": "Privas", "lat": 44.7352, "lon": 4.5994}, "SCCI Arcade": {"ville": "Paris", "lat": 48.87, "lon": 2.34}, "SLCI": {"ville": "Lyon", "lat": 45.764, "lon": 4.8357}, "SNCF - Habitat": {"ville": "Paris", "lat": 48.8448, "lon": 2.373}, "Tisserin": {"ville": "Dijon", "lat": 47.322, "lon": 5.0415}, "Vitavi Immobiliere": {"ville": "Reims", "lat": 49.2583, "lon": 4.0317}}};
+const DATA = PAYLOAD.data;
+const COORDS = PAYLOAD.coords;
+const YEARS = [2021, 2022, 2023, 2024, 2025, 2026];
+const ALL_POPS = Object.keys(COORDS).sort();
+let currentYear = 'all';
+let map, markersLayer, barChart, timelineChart, parityYearChart;
+
+// --- Year picker ---
+const picker = document.getElementById('yearPicker');
+[['all', 'Toutes'], ...YEARS.map(y => [y, String(y)])].forEach(([v, label]) => {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.dataset.val = v;
+  if (v === 'all') b.classList.add('active');
+  b.onclick = () => {
+    currentYear = v;
+    document.querySelectorAll('.year-picker button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    refresh();
+  };
+  picker.appendChild(b);
+});
+
+// --- Helpers ---
+function filterData() {
+  if (currentYear === 'all') return DATA;
+  return DATA.filter(r => r.year === currentYear);
+}
+
+function countByPop(rows) {
+  const c = {};
+  rows.forEach(r => {
+    if (!r.population || !COORDS[r.population]) return;
+    c[r.population] = (c[r.population] || 0) + 1;
+  });
+  return c;
+}
+
+// --- Map ---
+function initMap() {
+  map = L.map('map', { scrollWheelZoom: false }).setView([46.7, 2.5], 6);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap · &copy; CARTO',
+    maxZoom: 18
+  }).addTo(map);
+  markersLayer = L.layerGroup().addTo(map);
+}
+
+function updateMap() {
+  markersLayer.clearLayers();
+  const rows = filterData();
+  const counts = countByPop(rows);
+  const maxC = Math.max(1, ...Object.values(counts));
+
+  // Non couvertes : petits points gris
+  ALL_POPS.forEach(pop => {
+    const c = COORDS[pop];
+    if (counts[pop]) return;
+    L.circleMarker([c.lat, c.lon], {
+      radius: 4,
+      color: '#9aa3ad',
+      fillColor: '#c9c9c9',
+      fillOpacity: 0.6,
+      weight: 1
+    }).bindPopup(`<strong>${pop}</strong><br>${c.ville}<br><em>Aucun portrait ${currentYear === 'all' ? '' : 'en ' + currentYear}</em>`).addTo(markersLayer);
+  });
+
+  // Couvertes : cercles bleus
+  Object.entries(counts).forEach(([pop, n]) => {
+    const c = COORDS[pop];
+    const radius = 6 + (n / maxC) * 22;
+    const contacts = rows.filter(r => r.population === pop);
+    const names = contacts.map(r => `• ${r.prenom} ${r.nom} <span style="color:#888">(${r.date})</span>`).join('<br>');
+    L.circleMarker([c.lat, c.lon], {
+      radius: radius,
+      color: '#4B7B1F',
+      fillColor: '#7AB929',
+      fillOpacity: 0.75,
+      weight: 2
+    }).bindPopup(`<strong>${pop}</strong><br>${c.ville} · <strong>${n} portrait${n>1?'s':''}</strong><br><br>${names}`).addTo(markersLayer);
+  });
+}
+
+// --- Bar chart ---
+function updateBar() {
+  const counts = countByPop(filterData());
+  // aussi inclure hors-réseau si présent
+  filterData().forEach(r => {
+    if (r.population && !COORDS[r.population]) {
+      counts[r.population] = (counts[r.population] || 0) + 1;
+    }
+  });
+  const sorted = Object.entries(counts).sort((a,b) => b[1] - a[1]);
+  const labels = sorted.map(e => e[0]);
+  const values = sorted.map(e => e[1]);
+
+  if (barChart) barChart.destroy();
+  const ctx = document.getElementById('barChart').getContext('2d');
+  barChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        backgroundColor: labels.map(l => COORDS[l] ? '#7AB929' : '#b0b0b0'),
+        borderColor: labels.map(l => COORDS[l] ? '#4B7B1F' : '#888'),
+        borderWidth: 1,
+        borderRadius: 3
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => `${c.parsed.x} portrait${c.parsed.x>1?'s':''}` } }
+      },
+      scales: {
+        x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#eef1f5' } },
+        y: {
+          ticks: {
+            font: { size: 11 },
+            autoSkip: false,
+            color: '#333'
+          },
+          grid: { display: false },
+          afterFit: function(scale) { scale.width = 280; }
+        }
+      }
+    }
+  });
+}
+
+// --- Timeline ---
+function updateTimeline() {
+  const rows = filterData();
+  let buckets = {};
+  let labels = [];
+  if (currentYear === 'all') {
+    // Par trimestre sur toute la période
+    YEARS.forEach(y => {
+      for (let q = 1; q <= 4; q++) {
+        const k = `${y}-T${q}`;
+        buckets[k] = 0;
+        labels.push(k);
+      }
+    });
+    rows.forEach(r => {
+      const q = Math.ceil(r.month / 3);
+      const k = `${r.year}-T${q}`;
+      if (k in buckets) buckets[k]++;
+    });
+  } else {
+    for (let m = 1; m <= 12; m++) {
+      const k = ['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'][m-1];
+      buckets[k] = 0;
+      labels.push(k);
+    }
+    rows.forEach(r => {
+      const k = ['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'][r.month-1];
+      buckets[k]++;
+    });
+  }
+
+  if (timelineChart) timelineChart.destroy();
+  const ctx = document.getElementById('timelineChart').getContext('2d');
+  timelineChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Portraits publiés',
+        data: labels.map(l => buckets[l]),
+        backgroundColor: '#7AB929',
+        borderColor: '#4B7B1F',
+        borderWidth: 1,
+        borderRadius: 3
+      }]
+    },
+    options: {
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#eef1f5' } },
+        x: { grid: { display: false } }
+      }
+    }
+  });
+}
+
+// --- Heatmap ---
+function updateHeatmap() {
+  // Compte total sur toutes années par (pop, year)
+  const matrix = {};
+  const totalsByPop = {};
+  ALL_POPS.forEach(p => {
+    matrix[p] = {};
+    YEARS.forEach(y => matrix[p][y] = 0);
+    totalsByPop[p] = 0;
+  });
+  DATA.forEach(r => {
+    if (!r.population || !(r.population in matrix)) return;
+    matrix[r.population][r.year]++;
+    totalsByPop[r.population]++;
+  });
+
+  // Tri par total desc
+  const sorted = ALL_POPS.slice().sort((a, b) => totalsByPop[b] - totalsByPop[a]);
+
+  // Max pour intensité
+  let max = 0;
+  sorted.forEach(p => YEARS.forEach(y => { if (matrix[p][y] > max) max = matrix[p][y]; }));
+
+  let html = '<table class="heatmap"><thead><tr><th class="pop">Population</th>';
+  YEARS.forEach(y => html += `<th>${y}</th>`);
+  html += '<th>Total</th></tr></thead><tbody>';
+
+  sorted.forEach(p => {
+    html += `<tr><td class="pop">${p}</td>`;
+    YEARS.forEach(y => {
+      const v = matrix[p][y];
+      const bg = v === 0 ? '#fafafa' : `rgba(122,185,41,${0.15 + 0.80 * (v / max)})`;
+      const col = v === 0 ? '#c0c0c0' : (v / max > 0.55 ? '#fff' : '#3A5F18');
+      html += `<td style="background:${bg};color:${col};font-weight:${v>0?600:400}">${v || '·'}</td>`;
+    });
+    html += `<td class="total">${totalsByPop[p]}</td></tr>`;
+  });
+  html += '</tbody></table>';
+  document.getElementById('heatmapWrap').innerHTML = html;
+}
+
+// --- KPIs ---
+function updateKPIs() {
+  const rows = filterData();
+  const counts = countByPop(rows);
+  // inclure hors-réseau
+  rows.forEach(r => {
+    if (r.population && !COORDS[r.population]) counts[r.population] = (counts[r.population] || 0) + 1;
+  });
+  document.getElementById('kpiCount').textContent = rows.length;
+  const coveredInNetwork = Object.keys(counts).filter(p => COORDS[p]).length;
+  document.getElementById('kpiPops').textContent = `${coveredInNetwork} / ${ALL_POPS.length}`;
+  document.getElementById('kpiMiss').textContent = ALL_POPS.length - coveredInNetwork;
+  const top = Object.entries(counts).sort((a,b)=>b[1]-a[1])[0];
+  document.getElementById('kpiTop').textContent = top ? `${top[0]} (${top[1]})` : '–';
+}
+
+// --- Parity ---
+function updateParity() {
+  const rows = filterData();
+  const h = rows.filter(r => r.gender === 'H').length;
+  const f = rows.filter(r => r.gender === 'F').length;
+  const tot = h + f;
+  const pH = tot ? Math.round(h * 100 / tot) : 0;
+  const pF = tot ? 100 - pH : 0;
+  const barH = document.getElementById('parityBarH');
+  const barF = document.getElementById('parityBarF');
+  barH.style.width = pH + '%';
+  barF.style.width = pF + '%';
+  barH.textContent = pH >= 10 ? pH + ' %' : '';
+  barF.textContent = pF >= 10 ? pF + ' %' : '';
+  document.getElementById('parityCountH').textContent = h;
+  document.getElementById('parityCountF').textContent = f;
+
+  // Year-by-year stacked
+  const labels = YEARS;
+  const hVals = [], fVals = [];
+  YEARS.forEach(y => {
+    const rs = DATA.filter(r => r.year === y);
+    const hh = rs.filter(r => r.gender === 'H').length;
+    const ff = rs.filter(r => r.gender === 'F').length;
+    const t = hh + ff;
+    hVals.push(t ? Math.round(hh * 100 / t) : 0);
+    fVals.push(t ? 100 - Math.round(hh * 100 / t) : 0);
+  });
+  if (parityYearChart) parityYearChart.destroy();
+  const ctx = document.getElementById('parityYearChart').getContext('2d');
+  parityYearChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Hommes', data: hVals, backgroundColor: '#4B7B1F', stack: 's' },
+        { label: 'Femmes', data: fVals, backgroundColor: '#A8D65A', stack: 's' }
+      ]
+    },
+    options: {
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 12 } },
+        tooltip: { callbacks: { label: c => c.dataset.label + ' : ' + c.parsed.y + ' %' } }
+      },
+      scales: {
+        x: { stacked: true, grid: { display: false } },
+        y: { stacked: true, max: 100, ticks: { callback: v => v + ' %' }, grid: { color: '#eef1f5' } }
+      }
+    }
+  });
+}
+
+function refresh() {
+  updateKPIs();
+  updateMap();
+  updateBar();
+  updateTimeline();
+  updateParity();
+}
+
+initMap();
+updateHeatmap();
+refresh();
+</script>
+</body>
+</html>
